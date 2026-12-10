@@ -181,7 +181,7 @@
             <div style="display:flex;flex-direction:column;justify-content:center;gap:8px;padding-top:16px">
               <div class="small" id="cr-pool-calc" style="font-weight:700">Target Pool: 40 Setters &times; 75 Qs = 3,000 Questions</div>
               <label class="login-check"><input type="checkbox" id="cr-seed-pool" checked /> Pre-fill starter pool (or uncheck so setters input 3,000 Qs)</label>
-              <label class="login-check"><input type="checkbox" id="cr-auto-gen" checked /> Generate &amp; seal center papers immediately</label>
+              <label class="login-check"><input type="checkbox" id="cr-auto-gen" /> Generate &amp; seal center papers immediately</label>
             </div>
           </div>
 
@@ -424,7 +424,7 @@
         <div class="alert alert-emerald">
           Papers generated and sealed for all <strong>${repo.TotalCenters}</strong> centers (${repo.OnlineCenters} Online / ${repo.OfflineCenters} Offline) • Stage: <span class="mono">${GP.esc(rep.Branch || repo.DefaultBranch)}</span> • Created: ${GP.fmtIso(rep.GeneratedAt)}
         </div>
-      ` : '<div class="alert alert-info">No papers created for this exam yet.</div>'}
+      ` : ''}
     `;
 
     document.getElementById('run-gen-btn').onclick = async () => {
