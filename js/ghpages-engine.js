@@ -107,29 +107,38 @@
       for (let k = 0; k < qPerSetter; k++) {
         const topic = TOPICS[(s * 3 + k) % tCount];
         const diff = DIFFS[(s + k) % DIFFS.length];
-        const qid = 'Q-' + sid + '-' + String(k + 1).padStart(2, '0');
+        const qid = 'Q-' + sid.replace('SET-', 'S') + '-' + String(k + 1).padStart(2, '0');
         qs.push({
           QuestionId: qid,
           SetterId: sid,
           Topic: topic,
           Difficulty: diff,
           Marks: 1,
-          Prompt: '[' + topic + ' | ' + diff + '] In a system designed for ' + topic.toLowerCase() + ' (scenario #' + (s * 100 + k + 1) + '), which property guarantees integrity and resilience?',
+          Stem: '[' + topic + ' | ' + diff + '] Scenario #' + (s * 100 + k + 1) + ': Which property guarantees system integrity?',
           Options: [
-            'Cryptographic verification combined with bounded quorum checks',
-            'Unauthenticated plaintext broadcast without time checks',
+            'Cryptographic verification with bounded quorum checks',
+            'Unauthenticated plaintext broadcast without checks',
             'Single-node storage with unrestricted write access',
             'Skipping input validation during release'
           ],
           CorrectOptionIndex: 0,
-          Explanation: 'Verified by ' + sid + ' for ' + topic,
-          Revision: 1,
-          IsRetired: false,
-          UpdatedAt: new Date().toISOString()
+          Version: 1,
+          IsRetired: false
         });
       }
     }
     return qs;
+  }
+
+  function getBranchList(db, repoId, branch, forWrite) {
+    const key = repoId + '|' + branch;
+    if (db.BranchQuestions[key]) return db.BranchQuestions[key];
+    const mainList = db.BranchQuestions[repoId + '|main'] || [];
+    if (forWrite) {
+      db.BranchQuestions[key] = JSON.parse(JSON.stringify(mainList));
+      return db.BranchQuestions[key];
+    }
+    return mainList;
   }
 
   function freshDb() {
@@ -472,7 +481,9 @@
           lockedCenters: ctrs.filter(c => c.LockStatus === 'LOCKED').length,
           totalCommits: db.Commits.filter(c => c.RepoId === repo.RepoId).length,
           openPullRequests: db.PullRequests.filter(p => p.RepoId === repo.RepoId && p.Status === 'OPEN').length,
-          studentSubmissions: db.Submissions.filter(s => s.RepoId === repo.RepoId).length
+          studentSubmissions: db.Submissions.filter(s => s.RepoId === repo.RepoId).length,
+          targetPoolQuestions: (repo.SetterCount || 40) * (repo.MaxQuestionsPerSetter || 75),
+          activeSetterContributors: new Set(pool.map(x => x.SetterId)).size
         },
         chainVerification: {
           Valid: true,
@@ -525,10 +536,8 @@
       db.RepoCenters[rid] = repoCenters;
 
       if (body.seedInitialPool !== false) {
-        const qsPool = createQuestions(rid, repoSetters, topics, Math.min(15, maxSetter));
+        const qsPool = createQuestions(rid, repoSetters, topics, maxSetter);
         db.BranchQuestions[rid + '|main'] = qsPool;
-        db.BranchQuestions[rid + '|draft-bank'] = JSON.parse(JSON.stringify(qsPool));
-        db.BranchQuestions[rid + '|verified-pool'] = JSON.parse(JSON.stringify(qsPool));
       } else {
         db.BranchQuestions[rid + '|main'] = [];
         db.BranchQuestions[rid + '|draft-bank'] = [];
@@ -745,7 +754,7 @@
         centerId: c.CenterId,
         totalQuestions: questions.length,
         totalMarks: questions.length,
-        questions: questions.map(q => ({ index: q.index, QuestionId: q.QuestionId, Topic: q.Topic, Difficulty: q.Difficulty, Prompt: q.Prompt, Options: q.Options })),
+        questions: questions.map(q => ({ index: q.index, QuestionId: q.QuestionId, Topic: q.Topic, Difficulty: q.Difficulty, Stem: q.Stem || q.Prompt, Options: q.Options })),
         previousReceipts: prev
       };
     }
@@ -780,27 +789,33 @@
 
     if (path === '/api/setters' || path === '/api/admin/setters') {
       const repo = findRepo(qs.get('repoId'));
-      return repo ? (db.RepoSetters[repo.RepoId] || db.Setters) : db.Setters;
+      const list = repo ? (db.RepoSetters[repo.RepoId] || db.Setters) : db.Setters;
+      const pool = repo ? getBranchList(db, repo.RepoId, 'draft-bank', false).filter(q => !q.IsRetired) : [];
+      const counts = {};
+      pool.forEach(q => { counts[q.SetterId] = (counts[q.SetterId] || 0) + 1; });
+      return list.map(s => Object.assign({}, s, { PreparedCount: counts[s.SetterId] || 0 }));
     }
 
     if (path === '/api/questions' && method === 'GET') {
       const repo = findRepo(qs.get('repoId'));
       const branch = qs.get('branch') || 'draft-bank';
-      const key = repo.RepoId + '|' + branch;
-      let list = (db.BranchQuestions[key] || []).filter(q => !q.IsRetired);
+      const activePool = getBranchList(db, repo.RepoId, branch, false).filter(q => !q.IsRetired);
+      let list = activePool.slice();
       const sid = qs.get('setterId');
-      const setterUsed = sid ? list.filter(q => q.SetterId === sid).length : list.length;
+      const setterUsed = sid ? activePool.filter(q => q.SetterId === sid).length : activePool.length;
       if (sid) list = list.filter(q => q.SetterId === sid);
       if (qs.get('topic')) list = list.filter(q => q.Topic === qs.get('topic'));
       if (qs.get('difficulty')) list = list.filter(q => q.Difficulty === qs.get('difficulty'));
       if (qs.get('search')) {
         const s = qs.get('search').toLowerCase();
-        list = list.filter(q => q.Prompt.toLowerCase().includes(s) || q.QuestionId.toLowerCase().includes(s));
+        list = list.filter(q => (q.Stem || q.Prompt || '').toLowerCase().includes(s) || q.QuestionId.toLowerCase().includes(s));
       }
       const page = Math.max(1, parseInt(qs.get('page') || 1, 10));
-      const pageSize = Math.max(1, parseInt(qs.get('pageSize') || 20, 10));
+      const pageSize = Math.max(1, parseInt(qs.get('pageSize') || 25, 10));
       return {
         total: list.length,
+        page,
+        pageSize,
         setterUsed,
         setterMax: repo.MaxQuestionsPerSetter || 75,
         items: list.slice((page - 1) * pageSize, page * pageSize)
@@ -809,43 +824,94 @@
 
     if (path === '/api/questions' && method === 'POST') {
       const repo = findRepo(body.repoId);
-      const key = repo.RepoId + '|' + (body.branch || 'draft-bank');
-      if (!db.BranchQuestions[key]) db.BranchQuestions[key] = [];
+      const branch = body.branch || 'draft-bank';
+      const list = getBranchList(db, repo.RepoId, branch, true);
       const sid = body.setterId || session.SetterId || 'SET-01';
-      if (db.BranchQuestions[key].filter(q => !q.IsRetired && q.SetterId === sid).length >= (repo.MaxQuestionsPerSetter || 75)) {
+      if (list.filter(q => !q.IsRetired && q.SetterId === sid).length >= (repo.MaxQuestionsPerSetter || 75)) {
         throw err(400, 'Setter quota reached (' + (repo.MaxQuestionsPerSetter || 75) + ' questions max).');
       }
+      const stemText = String(body.stem || body.prompt || '').trim();
+      if (stemText.length < 10) throw err(400, 'Question text must be at least 10 characters.');
       const q = {
-        QuestionId: 'Q-' + sid + '-' + randHex(3),
+        QuestionId: 'Q-' + sid.replace('SET-', 'S') + '-' + randHex(3),
         SetterId: sid,
         Topic: body.topic || TOPICS[0],
         Difficulty: body.difficulty || 'Medium',
         Marks: 1,
-        Prompt: body.prompt,
+        Stem: stemText,
         Options: body.options || ['Option A', 'Option B', 'Option C', 'Option D'],
         CorrectOptionIndex: parseInt(body.correctOptionIndex || 0, 10),
         Explanation: body.explanation || '',
-        Revision: 1,
+        Version: 1,
         IsRetired: false,
         UpdatedAt: new Date().toISOString()
       };
-      db.BranchQuestions[key].unshift(q);
-      appendCommit(db, repo.RepoId, body.branch || 'draft-bank', session, 'Added question ' + q.QuestionId);
+      list.unshift(q);
+      appendCommit(db, repo.RepoId, branch, session, 'Added question ' + q.QuestionId);
       saveDb(db);
       return q;
     }
 
+    if (path === '/api/questions/bulk' && method === 'POST') {
+      const repo = findRepo(body.repoId);
+      const branch = body.branch || 'draft-bank';
+      const list = getBranchList(db, repo.RepoId, branch, true);
+      const sid = body.setterId || session.SetterId || 'SET-01';
+      const batch = Array.isArray(body.questions) ? body.questions : [];
+      if (!batch.length) throw err(400, 'No questions provided in batch.');
+      const curCount = list.filter(q => !q.IsRetired && q.SetterId === sid).length;
+      const maxQ = repo.MaxQuestionsPerSetter || 75;
+      const remaining = maxQ - curCount;
+      if (remaining <= 0) throw err(400, 'Setter ' + sid + ' already reached ' + maxQ + ' questions.');
+      if (batch.length > remaining) throw err(400, 'Batch has ' + batch.length + ' questions, but only ' + remaining + ' slots remain for ' + sid + '.');
+
+      const added = [];
+      for (let i = 0; i < batch.length; i++) {
+        const row = batch[i] || {};
+        const stemText = String(row.stem || row.prompt || '').trim();
+        if (stemText.length < 10) throw err(400, 'Question #' + (i + 1) + ' text must be at least 10 characters.');
+        const q = {
+          QuestionId: 'Q-' + sid.replace('SET-', 'S') + '-' + randHex(3),
+          SetterId: sid,
+          Topic: TOPICS.includes(row.topic) ? row.topic : TOPICS[0],
+          Difficulty: DIFFS.includes(row.difficulty) ? row.difficulty : 'Medium',
+          Marks: 1,
+          Stem: stemText,
+          Options: Array.isArray(row.options) && row.options.length === 4 ? row.options : ['Option A', 'Option B', 'Option C', 'Option D'],
+          CorrectOptionIndex: Math.max(0, Math.min(3, parseInt(row.correctOptionIndex || 0, 10))),
+          Version: 1,
+          IsRetired: false,
+          UpdatedAt: new Date().toISOString()
+        };
+        list.unshift(q);
+        added.push(q);
+      }
+      appendCommit(db, repo.RepoId, branch, session, 'Bulk imported ' + added.length + ' questions for ' + sid);
+      saveDb(db);
+      return {
+        addedCount: added.length,
+        setterUsed: curCount + added.length,
+        setterMax: maxQ,
+        firstId: added[0].QuestionId,
+        lastId: added[added.length - 1].QuestionId
+      };
+    }
+
     if (path === '/api/questions/edit' && method === 'POST') {
       const repo = findRepo(body.repoId);
-      const key = repo.RepoId + '|' + (body.branch || 'draft-bank');
-      const q = (db.BranchQuestions[key] || []).find(x => x.QuestionId === body.questionId);
+      const branch = body.branch || 'draft-bank';
+      const list = getBranchList(db, repo.RepoId, branch, true);
+      const q = list.find(x => x.QuestionId === body.questionId);
       if (!q) throw err(404, 'Question not found.');
       if (body.retire) q.IsRetired = true;
-      if (body.prompt) q.Prompt = body.prompt;
+      if (body.topic) q.Topic = body.topic;
+      if (body.stem || body.prompt) q.Stem = String(body.stem || body.prompt).trim();
+      if (Array.isArray(body.options) && body.options.length === 4) q.Options = body.options;
+      if (typeof body.correctOptionIndex === 'number' && body.correctOptionIndex >= 0) q.CorrectOptionIndex = body.correctOptionIndex;
       if (body.difficulty) q.Difficulty = body.difficulty;
-      q.Revision++;
+      q.Version = (q.Version || 1) + 1;
       q.UpdatedAt = new Date().toISOString();
-      appendCommit(db, repo.RepoId, body.branch || 'draft-bank', session, 'Updated ' + q.QuestionId);
+      appendCommit(db, repo.RepoId, branch, session, 'Updated ' + q.QuestionId);
       saveDb(db);
       return q;
     }
@@ -902,28 +968,32 @@
       const ctrs = db.RepoCenters[repo.RepoId] || [];
       const firstCid = ctrs[0] ? ctrs[0].CenterId : 'CTR-001';
       const asg = db.Assignments[repo.RepoId + '|' + firstCid];
-      const pool = db.BranchQuestions[repo.RepoId + '|' + repo.DefaultBranch] || [];
+      const pool = getBranchList(db, repo.RepoId, repo.DefaultBranch, false);
       const sampleQs = (asg ? asg.QuestionIds.slice(0, 6) : []).map(id => pool.find(q => q.QuestionId === id)).filter(Boolean);
       return [
-        { title: 'Exact Leak Sample (' + firstCid + ')', text: sampleQs.map((q, i) => (i + 1) + '. ' + q.Prompt).join('\n') },
-        { title: 'Partial Reworded + Fake Mix', text: (sampleQs[0] ? '1. ' + sampleQs[0].Prompt : '1. Security check?') + '\n2. Completely fabricated bogus question about Mars telemetry?' }
+        { title: 'Exact Leak Sample (' + firstCid + ')', text: sampleQs.map((q, i) => (i + 1) + '. ' + (q.Stem || q.Prompt)).join('\n') },
+        { title: 'Partial Reworded + Fake Mix', text: (sampleQs[0] ? '1. ' + (sampleQs[0].Stem || sampleQs[0].Prompt) : '1. Security check?') + '\n2. Completely fabricated bogus question about Mars telemetry?' }
       ];
     }
 
     if (path === '/api/forensics/analyze' && method === 'POST') {
       const repo = findRepo(body.repoId);
       const lines = String(body.leakText || '').split(/\r?\n/).map(l => l.replace(/^\s*\d+[\).\s-]+/, '').trim()).filter(l => l.length > 8);
-      const pool = db.BranchQuestions[repo.RepoId + '|' + repo.DefaultBranch] || [];
+      const pool = getBranchList(db, repo.RepoId, repo.DefaultBranch, false);
       const breakdown = lines.map((txt, i) => {
         const lower = txt.toLowerCase();
-        const match = pool.find(q => q.Prompt.toLowerCase() === lower || q.Prompt.toLowerCase().includes(lower.slice(0, 28)));
+        const match = pool.find(q => {
+          const st = (q.Stem || q.Prompt || '').toLowerCase();
+          return st === lower || st.includes(lower.slice(0, 28));
+        });
+        const matchStem = match ? (match.Stem || match.Prompt || '').toLowerCase() : '';
         return {
           InputIndex: i + 1,
-          MatchClassification: match ? (match.Prompt.toLowerCase() === lower ? 'EXACT_BANK_MATCH' : 'MODIFIED_MATCH') : 'FABRICATED_OR_UNMATCHED',
+          MatchClassification: match ? (matchStem === lower ? 'EXACT_BANK_MATCH' : 'MODIFIED_MATCH') : 'FABRICATED_OR_UNMATCHED',
           MatchedQuestionId: match ? match.QuestionId : null,
           MatchedTopic: match ? match.Topic : null,
           MatchedSetterId: match ? match.SetterId : null,
-          SimilarityScore: match ? (match.Prompt.toLowerCase() === lower ? 1.0 : 0.78) : 0.05,
+          SimilarityScore: match ? (matchStem === lower ? 1.0 : 0.78) : 0.05,
           CenterFrequency: match ? 12 : 0,
           InputSnippet: txt.slice(0, 90)
         };

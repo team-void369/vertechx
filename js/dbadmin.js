@@ -211,14 +211,15 @@
               <button class="btn btn-sm" id="set-rot-btn">Rotate Setter Passwords</button>
             </div>
           </div>
-          <div class="table-wrap">
+          <div class="table-wrap" style="max-height:360px;overflow-y:auto">
             <table>
-              <thead><tr><th>Setter ID</th><th>Subject</th><th>Login Username</th><th>Issued Password</th><th>Action</th></tr></thead>
+              <thead><tr><th>Setter ID</th><th>Subject</th><th>Prepared</th><th>Login Username</th><th>Issued Password</th><th>Action</th></tr></thead>
               <tbody>
-                ${examSetters.slice(0, 20).map(s => `
+                ${examSetters.map(s => `
                   <tr>
                     <td class="mono"><strong>${GP.esc(s.SetterId)}</strong></td>
                     <td class="small muted">${GP.esc(s.Specialty)}</td>
+                    <td class="mono small">${s.PreparedCount != null ? s.PreparedCount : 0} / ${s.MaxQuestions || 75}</td>
                     <td class="mono">${GP.esc(s.LoginUsername || 'Not generated')}</td>
                     <td class="mono"><strong>${GP.esc(s.IssuedPassword || '-')}</strong></td>
                     <td><button class="btn btn-sm set-edit-cred-btn" data-sid="${GP.esc(s.SetterId)}" data-uname="${GP.esc(s.LoginUsername || '')}">Set Login</button></td>
@@ -227,7 +228,6 @@
               </tbody>
             </table>
           </div>
-          ${examSetters.length > 20 ? `<div class="small muted mt-1">Showing first 20 of ${examSetters.length} setters.</div>` : ''}
         </div>
       ` : ''}
 

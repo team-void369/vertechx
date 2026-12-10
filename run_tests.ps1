@@ -140,7 +140,36 @@ Assert-True ($prMerge.Status -eq 200 -and $prMerge.Data.Status -eq 'MERGED') "PR
 
 $chainCheck = Invoke-Api $router 'GET' '/api/commits/verify' $orgTok $null
 Assert-True ($chainCheck.Data.Valid -eq $true) "Commit hash chain failed after edits & PR merge"
-Write-Host "   PASS: RBAC, 75-cap enforcement, sandbox commit, PR merge, and hash-chain verification."
+
+# Test bulk question preparation up to 75 per setter (40 x 75 = 3000 capacity)
+$prepExam = Invoke-Api $router 'POST' '/api/repos' $orgTok @{
+    repoId = 'EMPTY-PREP-2026'; name = 'Setter Prepared Bank';
+    totalCenters = 10; onlineCenters = 8; offlineCenters = 2;
+    questionsPerPaper = 30; topicCount = 10; setterCount = 40;
+    maxQuestionsPerSetter = 75; maxFromSameSetterInPaper = 6;
+    seedInitialPool = $false; autoGeneratePapers = $false
+}
+Assert-True ($prepExam.Status -eq 201) "Failed creating empty-pool 40-setter exam"
+$batch75 = @()
+for ($qi = 1; $qi -le 75; $qi++) {
+    $batch75 += @{
+        topic = 'Algorithms & Complexity'; difficulty = 'Medium';
+        stem = "Prepared question #$qi verifying time complexity bound O(n log n) under load.";
+        options = @('O(n log n)','O(n^2)','O(2^n)','O(1)'); correctOptionIndex = 0
+    }
+}
+$bulkOk = Invoke-Api $router 'POST' '/api/questions/bulk' $setTok @{
+    repoId = 'EMPTY-PREP-2026'; branch = 'draft-bank'; questions = $batch75;
+    commitMessage = 'Setter 1 prepared 75 questions'
+}
+Assert-True ($bulkOk.Status -eq 201 -and $bulkOk.Data.addedCount -eq 75 -and $bulkOk.Data.setterUsed -eq 75) "Bulk 75-question import failed: $($bulkOk.Raw)"
+$bulkOver = Invoke-Api $router 'POST' '/api/questions/bulk' $setTok @{
+    repoId = 'EMPTY-PREP-2026'; branch = 'draft-bank'; questions = @(@{ topic = 'Algorithms & Complexity'; difficulty = 'Easy'; stem = '76th question should fail quota check.'; options = @('A','B','C','D'); correctOptionIndex = 0 })
+}
+Assert-True ($bulkOver.Status -eq 400) "76th question via bulk import must be rejected (400)"
+$delPrep = Invoke-Api $router 'POST' '/api/repos/delete' $orgTok @{ repoId = 'EMPTY-PREP-2026' }
+Assert-True ($delPrep.Status -eq 200) "Failed cleanup of EMPTY-PREP-2026"
+Write-Host "   PASS: RBAC, 75-cap enforcement, bulk 75-Q setter prep, sandbox commit, PR merge, and hash-chain verification."
 
 Write-Host "4) Testing Trustee Isolation, Blocked Trustee Signup, Organiser Credential Provisioning & 3/5 Unlock on CTR-401..."
 $blockedSignup = Invoke-Api $router 'POST' '/api/auth/register' $null @{ role = 'trustee'; username = 'roguekh'; password = 'password123'; displayName = 'Rogue'; centerId = 'CTR-401' }

@@ -181,7 +181,8 @@
               <input id="cr-access-code" placeholder="e.g. EXAM-KEY-2026 (used to derive center PINs)" />
             </div>
             <div style="display:flex;flex-direction:column;justify-content:center;gap:8px;padding-top:16px">
-              <label class="login-check"><input type="checkbox" id="cr-seed-pool" checked /> Initialize starter question bank for these setters</label>
+              <div class="small" id="cr-pool-calc" style="font-weight:700">Target Pool: 40 Setters &times; 75 Qs = 3,000 Questions</div>
+              <label class="login-check"><input type="checkbox" id="cr-seed-pool" checked /> Pre-fill starter pool (or uncheck so setters input 3,000 Qs)</label>
               <label class="login-check"><input type="checkbox" id="cr-auto-gen" checked /> Generate &amp; seal center papers immediately</label>
             </div>
           </div>
@@ -216,6 +217,17 @@
       const off = Math.min(t, Math.max(0, parseInt(offIn.value || '0', 10)));
       onIn.value = t - off;
     };
+
+    const sCntIn = document.getElementById('cr-setters');
+    const maxSIn = document.getElementById('cr-max-setter-bank');
+    const poolCalc = document.getElementById('cr-pool-calc');
+    const updatePoolCalc = () => {
+      const sc = Math.max(1, parseInt(sCntIn.value || '40', 10));
+      const mq = Math.max(1, parseInt(maxSIn.value || '75', 10));
+      if (poolCalc) poolCalc.textContent = 'Target Pool: ' + sc + ' Setters \u00d7 ' + mq + ' Qs = ' + (sc * mq).toLocaleString() + ' Questions';
+    };
+    sCntIn.oninput = updatePoolCalc;
+    maxSIn.oninput = updatePoolCalc;
 
     if (document.getElementById('cancel-new-exam-btn')) {
       document.getElementById('cancel-new-exam-btn').onclick = () => {
@@ -285,8 +297,8 @@
       <div class="grid grid-4 mb-2">
         <div class="kpi-card">
           <div class="kpi-label">Total Questions</div>
-          <div class="kpi-value">${m.totalPoolQuestions}</div>
-          <div class="kpi-sub">${m.totalSetters} Teachers (max ${repo.MaxQuestionsPerSetter} each) • ${m.topicCount} Subjects</div>
+          <div class="kpi-value">${m.totalPoolQuestions} <span class="small muted" style="font-size:13px">/ ${m.targetPoolQuestions || (repo.SetterCount * repo.MaxQuestionsPerSetter)}</span></div>
+          <div class="kpi-sub">${m.activeSetterContributors != null ? m.activeSetterContributors + ' / ' : ''}${m.totalSetters} Setters (max ${repo.MaxQuestionsPerSetter} each) • ${m.topicCount} Subjects</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Exam Centers</div>

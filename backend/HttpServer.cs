@@ -303,6 +303,29 @@ namespace GhostPapers
                     return Json(201, created);
                 }
 
+                if (path == "/api/questions/bulk" && upperMethod == "POST")
+                {
+                    if (!HasRole(session, "organiser", "setter")) return Error(403, "Requires organiser or setter role.");
+                    var b = ParseBody(body);
+                    var batch = new List<Dictionary<string, object>>();
+                    if (b.ContainsKey("questions") && b["questions"] is System.Collections.IEnumerable)
+                    {
+                        foreach (var item in (System.Collections.IEnumerable)b["questions"])
+                        {
+                            var dict = item as Dictionary<string, object>;
+                            if (dict != null) batch.Add(dict);
+                        }
+                    }
+                    var res = _store.BulkAddQuestions(
+                        GetStr(b, "repoId", null),
+                        GetStr(b, "branch", "draft-bank"),
+                        GetStr(b, "setterId", session.SetterId),
+                        batch,
+                        GetStr(b, "commitMessage", ""),
+                        session);
+                    return Json(201, res);
+                }
+
                 if (path == "/api/questions/edit" && upperMethod == "POST")
                 {
                     if (!HasRole(session, "organiser", "setter")) return Error(403, "Requires organiser or setter role.");
@@ -528,7 +551,7 @@ namespace GhostPapers
                 {
                     if (!HasRole(session, "organiser")) return Error(403, "Organiser role required.");
                     string repoId = query.ContainsKey("repoId") ? query["repoId"] : null;
-                    return Json(200, _store.GetSetters(repoId));
+                    return Json(200, _store.GetAdminSettersWithCounts(repoId));
                 }
 
                 if (path == "/api/admin/setters/provision" && upperMethod == "POST")

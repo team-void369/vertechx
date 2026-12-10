@@ -208,16 +208,17 @@
 
   function renderSetterCreate(el, qData, topics, diffs, root) {
     const atCap = qData.setterUsed >= qData.setterMax;
+    const remaining = Math.max(0, qData.setterMax - qData.setterUsed);
     el.innerHTML = `
-      <div class="card">
+      <div class="card mb-2">
         <div class="card-header">
           <h3 class="card-title">Add a New 1-Mark Question</h3>
-          <span class="badge ${atCap ? 'badge-amber' : 'badge-solid'}">${qData.setterUsed} / ${qData.setterMax} Used</span>
+          <span class="badge ${atCap ? 'badge-amber' : 'badge-solid'}">${qData.setterUsed} / ${qData.setterMax} Used (${remaining} slots left)</span>
         </div>
         ${atCap ? `
           <div class="alert alert-amber mb-2">
             You have reached the <strong>${qData.setterMax}-question limit</strong> on <span class="mono">${GP.esc(GP.state.repoId)}</span>.
-            To add a new question, either remove one in <strong>My Questions</strong> or switch the top dropdown to <span class="mono">SANDBOX-2026-PRACTICE</span>.
+            To add a new question, remove one in <strong>My Questions</strong> or switch to another exam in the top dropdown.
           </div>` : ''}
         <div class="grid grid-3 mb-1">
           <div><label>Subject (1 of 10)</label><select id="nq-topic">${topics.map(t => `<option value="${GP.esc(t)}">${GP.esc(t)}</option>`).join('')}</select></div>
@@ -235,9 +236,117 @@
           <div><label>Right Answer</label><select id="nq-correct"><option value="0">Choice A</option><option value="1">Choice B</option><option value="2">Choice C</option><option value="3">Choice D</option></select></div>
           <div><label>Note (Optional)</label><input id="nq-msg" placeholder="e.g. Added new networking question" /></div>
         </div>
-        <button class="btn btn-primary" id="nq-submit-btn">Save New Question</button>
+        <button class="btn btn-primary" id="nq-submit-btn" ${atCap ? 'disabled' : ''}>Save New Question</button>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Bulk Prepare / Import Questions (Up to ${qData.setterMax} per Setter)</h3>
+            <div class="small muted">40 setters &times; ${qData.setterMax} questions = ${40 * qData.setterMax} total pool. Paste lines or upload a file to submit up to ${remaining} remaining questions in one batch.</div>
+          </div>
+          <div class="row">
+            <input type="file" id="bulk-q-file" accept=".txt,.csv,.json" style="width:210px;padding:4px" />
+            <button type="button" class="btn btn-sm" id="bulk-fill-btn" ${atCap ? 'disabled' : ''}>Fill ${remaining} Sample Slots</button>
+          </div>
+        </div>
+        <div class="grid grid-2 mb-1">
+          <div><label>Default Subject (for plain lines)</label><select id="bq-topic">${topics.map(t => `<option value="${GP.esc(t)}">${GP.esc(t)}</option>`).join('')}</select></div>
+          <div><label>Default Difficulty</label><select id="bq-diff">${diffs.map(d => `<option value="${GP.esc(d)}">${GP.esc(d)}</option>`).join('')}</select></div>
+        </div>
+        <div class="mb-2">
+          <label>Questions Input (1 per line: <span class="mono">Question | Option A | Option B | Option C | Option D | A-D</span>, plain question lines, or JSON array)</label>
+          <textarea id="bq-input" rows="7" class="mono" placeholder="What guarantees AES-GCM message authenticity? | Authentication tag | Padding bytes | ECB mode | Plaintext IV | A"></textarea>
+        </div>
+        <div class="row between">
+          <span class="small muted" id="bq-count-note">0 lines ready (${remaining} slots available)</span>
+          <button type="button" class="btn btn-primary" id="bq-submit-btn" ${atCap ? 'disabled' : ''}>Import Batch to Bank</button>
+        </div>
       </div>
     `;
+
+    const parseBulkInput = (rawText, defTopic, defDiff) => {
+      const trimmed = (rawText || '').trim();
+      if (!trimmed) return [];
+      if (trimmed.startsWith('[')) {
+        const arr = JSON.parse(trimmed);
+        return arr.map((x, idx) => ({
+          topic: x.topic || topics[idx % topics.length] || defTopic,
+          difficulty: x.difficulty || diffs[idx % diffs.length] || defDiff,
+          stem: String(x.stem || x.prompt || x.question || '').trim(),
+          options: Array.isArray(x.options) && x.options.length === 4 ? x.options : ['Option A', 'Option B', 'Option C', 'Option D'],
+          correctOptionIndex: typeof x.correctOptionIndex === 'number' ? x.correctOptionIndex : 0
+        }));
+      }
+      const lines = trimmed.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      return lines.map((line, idx) => {
+        const parts = line.split('|').map(p => p.trim());
+        const stem = (parts[0] || '').replace(/^\d+[\).\s-]+/, '').trim();
+        const opts = parts.length >= 5
+          ? [parts[1], parts[2], parts[3], parts[4]]
+          : ['Verified primary guarantee', 'Unchecked bypass state', 'Static hardcoded fallback', 'Disabled audit verification'];
+        const ansRaw = (parts[5] || 'A').toUpperCase();
+        const ansIdx = ansRaw === 'B' || ansRaw === '1' ? 1 : ansRaw === 'C' || ansRaw === '2' ? 2 : ansRaw === 'D' || ansRaw === '3' ? 3 : 0;
+        const topic = parts[6] && topics.includes(parts[6]) ? parts[6] : (topics.length ? topics[idx % topics.length] : defTopic);
+        const diff = parts[7] && diffs.includes(parts[7]) ? parts[7] : defDiff;
+        return { topic, difficulty: diff, stem, options: opts, correctOptionIndex: ansIdx };
+      });
+    };
+
+    const bqInput = document.getElementById('bq-input');
+    const bqNote = document.getElementById('bq-count-note');
+    const updateBulkCount = () => {
+      try {
+        const list = parseBulkInput(bqInput.value, document.getElementById('bq-topic').value, document.getElementById('bq-diff').value);
+        bqNote.textContent = list.length + ' question(s) detected (' + remaining + ' slots available)';
+      } catch (_) {
+        bqNote.textContent = 'Invalid JSON array format';
+      }
+    };
+    bqInput.oninput = updateBulkCount;
+
+    document.getElementById('bulk-q-file').onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      bqInput.value = await f.text();
+      updateBulkCount();
+    };
+
+    document.getElementById('bulk-fill-btn').onclick = () => {
+      if (remaining <= 0) return;
+      const sampleLines = [];
+      for (let i = 0; i < remaining; i++) {
+        const t = topics[i % topics.length] || 'Computer Science';
+        const d = diffs[i % diffs.length] || 'Medium';
+        sampleLines.push(
+          'Prepared question #' + (qData.setterUsed + i + 1) + ' on ' + t + ': Which control preserves integrity under failure? | Cryptographic verification & quorum check | Plaintext unauthenticated broadcast | Single-node mutable log | Bypassing signature validation | A | ' + t + ' | ' + d
+        );
+      }
+      bqInput.value = sampleLines.join('\n');
+      updateBulkCount();
+      GP.toast('Prefilled ' + remaining + ' sample questions. Click "Import Batch to Bank" to save.', 'ok');
+    };
+
+    document.getElementById('bq-submit-btn').onclick = async () => {
+      try {
+        const defTopic = document.getElementById('bq-topic').value;
+        const defDiff = document.getElementById('bq-diff').value;
+        const questions = parseBulkInput(bqInput.value, defTopic, defDiff);
+        if (!questions.length) return GP.toast('Enter or fill at least 1 question first.', 'err');
+        const res = await GP.apiFetch('/api/questions/bulk', {
+          method: 'POST',
+          body: {
+            repoId: GP.state.repoId,
+            branch: setState.branch,
+            questions,
+            commitMessage: 'Prepared batch of ' + questions.length + ' questions'
+          }
+        });
+        GP.toast('Imported ' + res.addedCount + ' questions (' + res.setterUsed + '/' + res.setterMax + ' used)!', 'ok');
+        setState.tab = 'questions';
+        renderSetterPortal(root);
+      } catch (e) { GP.toast(e.message, 'err'); }
+    };
 
     document.getElementById('nq-submit-btn').onclick = async () => {
       try {

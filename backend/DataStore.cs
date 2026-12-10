@@ -504,7 +504,9 @@ namespace GhostPapers
                         lockedCenters = locked,
                         totalCommits = _state.Commits.Count(c => c.RepoId == repo.RepoId),
                         openPullRequests = _state.PullRequests.Count(p => p.RepoId == repo.RepoId && p.Status == "OPEN"),
-                        studentSubmissions = _state.Submissions.Count(s => s.RepoId == repo.RepoId)
+                        studentSubmissions = _state.Submissions.Count(s => s.RepoId == repo.RepoId),
+                        targetPoolQuestions = repo.SetterCount * repo.MaxQuestionsPerSetter,
+                        activeSetterContributors = pool.Where(x => !x.IsRetired).Select(x => x.SetterId).Distinct().Count()
                     },
                     chainVerification = VerifyCommitChainUnsafe()
                 };
@@ -523,6 +525,43 @@ namespace GhostPapers
                 if (found != null) return found;
             }
             return _state.Repositories[0];
+        }
+
+        public object GetAdminSettersWithCounts(string repoId)
+        {
+            lock (_sync)
+            {
+                var setters = GetSetters(repoId);
+                Dictionary<string, int> counts = new Dictionary<string, int>();
+                if (_state.Repositories.Count > 0)
+                {
+                    var repo = GetRepoUnsafe(repoId);
+                    string bKey = BranchKey(repo.RepoId, "draft-bank");
+                    if (!_state.BranchQuestions.ContainsKey(bKey)) bKey = BranchKey(repo.RepoId, repo.DefaultBranch);
+                    var pool = _state.BranchQuestions.ContainsKey(bKey) ? _state.BranchQuestions[bKey] : new List<QuestionItem>();
+                    foreach (var q in pool)
+                    {
+                        if (q.IsRetired || string.IsNullOrEmpty(q.SetterId)) continue;
+                        int prev = 0;
+                        counts.TryGetValue(q.SetterId, out prev);
+                        counts[q.SetterId] = prev + 1;
+                    }
+                }
+                return setters.Select(s => {
+                    int cnt = 0;
+                    counts.TryGetValue(s.SetterId, out cnt);
+                    return new {
+                        s.SetterId,
+                        s.Name,
+                        s.Institution,
+                        s.Specialty,
+                        s.MaxQuestions,
+                        s.LoginUsername,
+                        s.IssuedPassword,
+                        PreparedCount = cnt
+                    };
+                }).ToList();
+            }
         }
 
         public List<SetterProfile> GetSetters(string repoId)
@@ -1716,6 +1755,117 @@ namespace GhostPapers
 
                 SaveUnsafe();
                 return item;
+            }
+        }
+
+        public object BulkAddQuestions(string repoId, string branch, string setterId, List<Dictionary<string, object>> itemsInput, string commitMsg, SessionInfo actor)
+        {
+            lock (_sync)
+            {
+                var repo = GetRepoUnsafe(repoId);
+                string br = string.IsNullOrWhiteSpace(branch) ? "draft-bank" : branch;
+                if (!repo.Branches.Contains(br)) throw new ArgumentException("Unknown branch: " + br);
+                string key = BranchKey(repo.RepoId, br);
+                var list = _state.BranchQuestions[key];
+
+                string effSetter = actor.Role == "setter" ? actor.SetterId : setterId;
+                if (string.IsNullOrWhiteSpace(effSetter)) throw new ArgumentException("SetterId is required.");
+
+                if (itemsInput == null || itemsInput.Count == 0)
+                {
+                    throw new ArgumentException("No questions provided in batch.");
+                }
+
+                int currentCount = list.Count(q => !q.IsRetired && q.SetterId == effSetter);
+                int remaining = repo.MaxQuestionsPerSetter - currentCount;
+                if (remaining <= 0)
+                {
+                    throw new InvalidOperationException(string.Format("Setter {0} has already reached the {1}-question limit on branch '{2}'.", effSetter, repo.MaxQuestionsPerSetter, br));
+                }
+                if (itemsInput.Count > remaining)
+                {
+                    throw new InvalidOperationException(string.Format("Batch has {0} questions, but setter {1} only has {2} slots left (limit {3}).", itemsInput.Count, effSetter, remaining, repo.MaxQuestionsPerSetter));
+                }
+
+                var added = new List<QuestionItem>();
+                for (int idx = 0; idx < itemsInput.Count; idx++)
+                {
+                    var row = itemsInput[idx];
+                    string topic = row.ContainsKey("topic") && row["topic"] != null ? Convert.ToString(row["topic"]) : PaperEngine.Topics[0];
+                    string diff = row.ContainsKey("difficulty") && row["difficulty"] != null ? Convert.ToString(row["difficulty"]) : "Medium";
+                    string stem = row.ContainsKey("stem") && row["stem"] != null ? Convert.ToString(row["stem"]).Trim() : "";
+                    if (!PaperEngine.Topics.Contains(topic)) topic = PaperEngine.Topics[0];
+                    if (!PaperEngine.Difficulties.Contains(diff)) diff = "Medium";
+                    if (stem.Length < 10) throw new ArgumentException("Question #" + (idx + 1) + " text must be at least 10 characters.");
+
+                    var opts = new List<string>();
+                    if (row.ContainsKey("options") && row["options"] is System.Collections.IEnumerable)
+                    {
+                        foreach (var o in (System.Collections.IEnumerable)row["options"])
+                        {
+                            opts.Add((o == null ? "" : Convert.ToString(o)).Trim());
+                        }
+                    }
+                    while (opts.Count < 4) opts.Add("Option " + (opts.Count + 1));
+                    if (opts.Count > 4) opts = opts.Take(4).ToList();
+
+                    int cIdx = 0;
+                    if (row.ContainsKey("correctOptionIndex") && row["correctOptionIndex"] != null)
+                    {
+                        int parsedIdx;
+                        if (int.TryParse(Convert.ToString(row["correctOptionIndex"]), out parsedIdx)) cIdx = Math.Max(0, Math.Min(3, parsedIdx));
+                    }
+
+                    string newId = string.Format("Q-{0}-{1:D4}", effSetter.Replace("SET-", "S"), list.Count + 1);
+                    while (list.Any(x => x.QuestionId == newId)) newId += "X";
+
+                    var item = new QuestionItem
+                    {
+                        QuestionId = newId,
+                        RepoId = repo.RepoId,
+                        Branch = br,
+                        SetterId = effSetter,
+                        Topic = topic,
+                        Difficulty = diff,
+                        Marks = 1,
+                        Stem = stem,
+                        Options = opts,
+                        CorrectOptionIndex = cIdx,
+                        Explanation = row.ContainsKey("explanation") && row["explanation"] != null ? Convert.ToString(row["explanation"]).Trim() : "",
+                        Version = 1,
+                        IsRetired = false,
+                        UpdatedAt = DateTime.UtcNow.ToString("o")
+                    };
+                    item.ContentHash = QuestionSeeder.ComputeQuestionHash(item);
+                    list.Insert(0, item);
+                    added.Add(item);
+                }
+
+                string msg = string.IsNullOrWhiteSpace(commitMsg)
+                    ? string.Format("Bulk imported {0} questions for {1} ({2}/{3})", added.Count, effSetter, currentCount + added.Count, repo.MaxQuestionsPerSetter)
+                    : commitMsg.Trim();
+                AppendCommitInternal(_state.Commits, repo.RepoId, br, actor.UserId, actor.DisplayName, actor.Role,
+                    msg,
+                    new List<DiffEntry> {
+                        new DiffEntry {
+                            QuestionId = effSetter + "-BATCH",
+                            Action = "BULK_ADD",
+                            Topic = "Question Bank",
+                            Summary = string.Format("Added {0} 1-mark questions ({1}/{2})", added.Count, currentCount + added.Count, repo.MaxQuestionsPerSetter),
+                            BeforeJson = "{}",
+                            AfterJson = _ser.Serialize(new { setterId = effSetter, added = added.Count, totalForSetter = currentCount + added.Count })
+                        }
+                    });
+
+                SaveUnsafe();
+                return new
+                {
+                    addedCount = added.Count,
+                    setterUsed = currentCount + added.Count,
+                    setterMax = repo.MaxQuestionsPerSetter,
+                    firstId = added[0].QuestionId,
+                    lastId = added[added.Count - 1].QuestionId
+                };
             }
         }
 
