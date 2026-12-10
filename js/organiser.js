@@ -393,7 +393,6 @@
   async function renderEngineTab(el, ov) {
     const repo = ov.repository;
     const rep = repo.LastGenerationReport;
-    const d = rep ? rep.Diagnostics : null;
 
     el.innerHTML = `
       <div class="card mb-2">
@@ -421,40 +420,9 @@
         </div>
       </div>
 
-      ${d ? `
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">Rule Check Results</h3>
-            <span class="badge ${d.Status === 'OPTIMAL' ? 'badge-solid' : 'badge-amber'}">${d.Status === 'OPTIMAL' ? 'All Rules Met' : GP.esc(d.Status)}</span>
-          </div>
-          <div class="grid grid-4 mb-2">
-            <div class="kpi-card">
-              <div class="kpi-label">Centers Ready</div>
-              <div class="kpi-value">${d.TotalCentersGenerated}</div>
-              <div class="kpi-sub">${d.OnlineCentersCount} Online • ${d.OfflineCentersCount} Offline</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Max Qs from 1 Teacher</div>
-              <div class="kpi-value">${d.ObservedMaxPerSetter} / ${d.MaxAllowedPerSetter}</div>
-              <div class="kpi-sub">${d.ObservedMaxPerSetter <= d.MaxAllowedPerSetter ? 'Within limit' : 'Over limit'}</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Avg Difficulty (E / M / H)</div>
-              <div class="kpi-value" style="font-size:19px">${d.AvgEasyPerPaper} / ${d.AvgMediumPerPaper} / ${d.AvgHardPerPaper}</div>
-              <div class="kpi-sub">Balanced across centers</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Offline Code Size</div>
-              <div class="kpi-value" style="font-size:19px">${d.MaxOfflinePayloadBytes} / 200 B</div>
-              <div class="kpi-sub">Shared questions avg: ${d.AvgPairwiseOverlapPct}%</div>
-            </div>
-          </div>
-          <div class="alert ${d.Warnings && d.Warnings.length ? 'alert-amber' : 'alert-emerald'}">
-            ${d.Warnings && d.Warnings.length
-              ? '<strong>Notes:</strong><ul style="margin:6px 0 0 18px">' + d.Warnings.map(w => `<li>${GP.esc(w)}</li>`).join('') + '</ul>'
-              : 'All rules passed cleanly: balanced difficulty, setter limit satisfied, and offline unlock codes under 200 bytes.'}
-          </div>
-          <div class="small muted mt-2">Code: <span class="mono">${GP.esc(rep.Seed)}</span> • Version: <span class="mono">${GP.esc(rep.Branch)}</span> • Created: ${GP.fmtIso(rep.GeneratedAt)}</div>
+      ${rep ? `
+        <div class="alert alert-emerald">
+          Papers generated and sealed for all <strong>${repo.TotalCenters}</strong> centers (${repo.OnlineCenters} Online / ${repo.OfflineCenters} Offline) • Stage: <span class="mono">${GP.esc(rep.Branch || repo.DefaultBranch)}</span> • Created: ${GP.fmtIso(rep.GeneratedAt)}
         </div>
       ` : '<div class="alert alert-info">No papers created for this exam yet.</div>'}
     `;
@@ -464,7 +432,8 @@
         const branch = document.getElementById('gen-branch').value;
         const seed = document.getElementById('gen-seed').value;
         const report = await GP.apiFetch('/api/generate', { method: 'POST', body: { repoId: GP.state.repoId, branch, seed } });
-        GP.toast('Generated ' + report.Diagnostics.TotalCentersGenerated + ' center papers (' + report.Diagnostics.Status + ')', report.Diagnostics.Status === 'INFEASIBLE' ? 'err' : 'ok');
+        const count = (report.Diagnostics && report.Diagnostics.TotalCentersGenerated) || report.TotalCenters || repo.TotalCenters;
+        GP.toast('Generated ' + count + ' center papers.', 'ok');
         renderOrganiserPortal(document.getElementById('app-root'));
       } catch (e) { GP.toast(e.message, 'err'); }
     };

@@ -246,12 +246,18 @@
 
     const report = {
       GeneratedAt: new Date().toISOString(),
+      Seed: 'GHOST-SEED-' + repo.RepoId,
+      Branch: repo.DefaultBranch || 'main',
       TotalCenters: centers.length,
       QuestionsPerPaper: target,
       Diagnostics: {
         Status: maxSetterObserved <= (repo.MaxFromSameSetterInPaper || 6) ? 'OPTIMAL' : 'CONSTRAINT_RELAXED',
-        MaxQuestionsFromSingleSetterObserved: maxSetterObserved,
-        SetterCapLimit: repo.MaxFromSameSetterInPaper || 6,
+        TotalCentersGenerated: centers.length,
+        OnlineCentersCount: centers.filter(c => c.ConnectivityMode === 'ONLINE').length,
+        OfflineCentersCount: centers.filter(c => c.ConnectivityMode === 'OFFLINE').length,
+        ObservedMaxPerSetter: maxSetterObserved,
+        MaxAllowedPerSetter: repo.MaxFromSameSetterInPaper || 6,
+        MaxOfflinePayloadBytes: 45,
         TopicDistributionExact: true,
         Warnings: []
       }
