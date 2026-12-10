@@ -19,25 +19,15 @@ Zero External Dependencies: Runs without package.json, requirements.txt, or exte
 Tech Stack
 
 Layer
-
 Technology
-
 Details
-
 Backend
-
 C# (.NET Framework 4.8) & PowerShell
-
 server.ps1 compiles backend/*.cs at launch via Add-Type and serves a multi-threaded TcpListener HTTP/1.1 REST API (HttpServer.cs)
-
 Persistence
-
 JSON
-
 File-based state storage in data/ghostpapers_state.json
-
 Frontend
-
 HTML5, CSS3, Vanilla JavaScript
 
 9 modular scripts in js/ loaded directly in index.html
