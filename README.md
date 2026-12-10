@@ -1,4 +1,5 @@
 GHOST PAPERS — Exam Paper Manager & Leak Tracker
+
 A full-stack, zero-dependency, version-controlled examination paper management and leak forensics platform modeled on a GitHub-like workflow. GHOST PAPERS prevents examination paper leaks through cryptographic sealing, multi-trustee threshold release governance, compact offline capsules, and evidence-based leak attribution.
 
 Key Features
@@ -15,19 +16,122 @@ Role-Based Dashboards: Dedicated interfaces for Organisers (js/organiser.js), Se
 
 Zero External Dependencies: Runs without package.json, requirements.txt, or external CDN libraries, and supports both local execution and static GitHub Pages deployment (js/ghpages-engine.js).
 
-## Four Role-Based Portals
-1. **Exam Organisers** (`organiser` / `ghost-org-2026`): Create repositories, configure release windows, review PRs, inspect the hash-chained commit ledger, trigger the 500-center paper engine, manage 500 centers (400 online / 100 offline), and run Leak Forensics.
-2. **Question Paper Setters** (`setter1` / `ghost-set-2026`, or quick-select any `SET-01`..`SET-40`): Manage up to 75 questions per setter (3,000 total across 10 topics), tag topic/difficulty (1 mark each), commit edits, and open Pull Requests.
-3. **Release Trustees** (`trustee` / `ghost-trust-2026`, 5 per center): Submit at least 3 of 5 GF(256) Shamir shares + center passcode inside the active release window to unlock the paper; verify & unlock offline centers using the 135-byte (`<= 200 bytes`) Offline Release Capsule.
-4. **Students** (`student1` / `ghost-stu-2026`): Blocked until `>= 3/5` trustees release their center; take the 90-question exam and receive an HMAC-signed cryptographic submission receipt.
+Tech Stack
 
-## Running & Testing
-- **Run Automated Verification Suite**:
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
-  ```
-- **Start Live Application Server**:
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File .\server.ps1 -Port 8787
-  ```
+Layer
+
+Technology
+
+Details
+
+Backend
+
+C# (.NET Framework 4.8) & PowerShell
+
+server.ps1 compiles backend/*.cs at launch via Add-Type and serves a multi-threaded TcpListener HTTP/1.1 REST API (HttpServer.cs)
+
+Persistence
+
+JSON
+
+File-based state storage in data/ghostpapers_state.json
+
+Frontend
+
+HTML5, CSS3, Vanilla JavaScript
+
+9 modular scripts in js/ loaded directly in index.html
+
+Static Hosting
+
+GitHub Pages
+
+Powered by js/ghpages-engine.js and .nojekyll
+
+Project Structure
+
+vertechx/
+├── backend/
+│   ├── CryptoEngine.cs       # Cryptographic sealing, hashing, and watermarking
+│   ├── DataStore.cs          # State persistence and 500 pre-seeded exam centers
+│   ├── ForensicsEngine.cs    # Leak attribution and forensics analysis
+│   ├── HttpServer.cs         # Multi-threaded HTTP/1.1 REST API & static server
+│   ├── Models.cs             # Core data models
+│   ├── PaperEngine.cs        # Paper lifecycle and threshold release logic
+│   └── QuestionSeeder.cs     # Seeds 3,000 questions (40 setters × 75 questions)
+├── data/
+│   └── ghostpapers_state.json
+├── js/
+│   ├── api.js                # Frontend API client
+│   ├── app.js                # Application entry point and routing
+│   ├── dbadmin.js            # Database admin view
+│   ├── forensics.js          # Leak forensics view
+│   ├── ghpages-engine.js     # Client-side engine for GitHub Pages static mode
+│   ├── organiser.js          # Organiser dashboard
+│   ├── setter.js             # Question setter dashboard
+│   ├── student.js            # Student view
+│   └── trustee.js            # Trustee quorum approval view
+├── .nojekyll                 # Enables direct static serving on GitHub Pages
+├── index.html                # Frontend entry point
+├── logo.svg                  # Project logo
+├── README.md                 # Project documentation
+├── run_tests.ps1             # Integration test suite
+├── server.ps1                # Local server launcher (default port 8787)
+└── styles.css                # Application styles
+
+
+Getting Started
+
+Prerequisites
+
+Windows PowerShell
+
+.NET Framework 4.8 (uses built-in System.Web.Extensions, System.Net, and System.Core assemblies)
+
+1. Clone the Repository
+
+git clone https://github.com/team-void369/vertechx.git
+cd vertechx
+
+
+2. Start the Local Server
+
+Run server.ps1 from the repository root:
+
+powershell -ExecutionPolicy Bypass -File .\server.ps1
+
+
+By default, the server listens on port 8787. You can specify a different port using the -Port parameter:
+
+powershell -ExecutionPolicy Bypass -File .\server.ps1 -Port 9000
+
+
+Once running, open your browser and navigate to http://localhost:8787.
+
+Static Deployment (GitHub Pages)
+
+The repository includes .nojekyll and js/ghpages-engine.js, allowing the frontend to run directly on GitHub Pages without starting the local PowerShell/.NET backend.
+
+Running Tests
+
+Execute the integration test suite (run_tests.ps1), which runs against an isolated temporary data_test_scratch directory:
+
+powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
+
+
+Contributing
+
+Fork the repository.
+
+Create a feature branch (git checkout -b feature/your-feature).
+
+Commit your changes (git commit -m "Add your feature").
+
+Push to the branch (git push origin feature/your-feature).
+
+Open a Pull Request.
+
+License
+
+[Specify your project license here, e.g., MIT]
   Then open `http://127.0.0.1:8787` in your browser.
