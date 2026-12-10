@@ -25,6 +25,9 @@
       settersPromise
     ]);
 
+    const dbTabBtn = document.querySelector('.tab-btn[data-tab="database"]');
+    if (dbTabBtn) dbTabBtn.textContent = 'Database & Users' + (reqRes.pendingCount ? ' (' + reqRes.pendingCount + ' Pending)' : '');
+
     const c = summary.collections;
     const myUserId = GP.state.session ? GP.state.session.UserId : '';
     const setters = examSetters.length ? examSetters : ((GP.state.demoOptions && GP.state.demoOptions.setters) || []);

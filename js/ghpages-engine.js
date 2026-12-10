@@ -498,8 +498,8 @@
       const rid = String(body.repoId || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '-');
       if (!rid) throw err(400, 'Exam ID is required.');
       if (db.Repositories.some(r => r.RepoId === rid)) throw err(400, 'Exam ID already exists.');
-      const totC = Math.max(1, parseInt(body.totalCenters || 50, 10));
-      const onC = Math.min(totC, Math.max(0, parseInt(body.onlineCenters || Math.round(totC * 0.8), 10)));
+      const totC = Math.max(1, parseInt(body.totalCenters || 500, 10));
+      const onC = body.onlineCenters != null ? Math.min(totC, Math.max(0, parseInt(body.onlineCenters, 10))) : Math.round(totC * 0.8);
       const offC = totC - onC;
       const qPaper = Math.max(1, parseInt(body.questionsPerPaper || 90, 10));
       const topics = Math.max(1, Math.min(10, parseInt(body.topicCount || 10, 10)));

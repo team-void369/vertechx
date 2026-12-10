@@ -48,12 +48,11 @@
 
       <div class="tabs">
         <button class="tab-btn ${orgState.tab === 'overview' ? 'active' : ''}" data-tab="overview">Summary &amp; Schedule</button>
-        <button class="tab-btn ${orgState.tab === 'approvals' ? 'active' : ''}" data-tab="approvals">Student &amp; Setter Approvals (${ov.pendingAccessRequests || 0})</button>
         <button class="tab-btn ${orgState.tab === 'engine' ? 'active' : ''}" data-tab="engine">Generate Papers</button>
         <button class="tab-btn ${orgState.tab === 'git' ? 'active' : ''}" data-tab="git">Question Approvals (${m.openPullRequests})</button>
         <button class="tab-btn ${orgState.tab === 'centers' ? 'active' : ''}" data-tab="centers">Exam Centers (${m.totalCenters})</button>
         <button class="tab-btn ${orgState.tab === 'forensics' ? 'active' : ''}" data-tab="forensics">Trace a Leak</button>
-        <button class="tab-btn ${orgState.tab === 'database' ? 'active' : ''}" data-tab="database">Database &amp; Users</button>
+        <button class="tab-btn ${orgState.tab === 'database' ? 'active' : ''}" data-tab="database">Database &amp; Users${ov.pendingAccessRequests ? ' (' + ov.pendingAccessRequests + ' Pending)' : ''}</button>
       </div>
 
       <div id="org-tab-body"></div>
@@ -73,7 +72,6 @@
 
     const body = document.getElementById('org-tab-body');
     if (orgState.tab === 'overview') await renderOverviewTab(body, ov);
-    else if (orgState.tab === 'approvals') await renderAccessApprovalsTab(body, ov);
     else if (orgState.tab === 'engine') await renderEngineTab(body, ov);
     else if (orgState.tab === 'git') await renderGitTab(body, ov);
     else if (orgState.tab === 'centers') await renderCentersTab(body, ov);
@@ -288,12 +286,6 @@
     const diffEntries = Object.keys(m.difficultyCounts || {}).map(k => ({ label: k, value: m.difficultyCounts[k], display: m.difficultyCounts[k] + ' Qs' }));
 
     el.innerHTML = `
-      ${(ov.pendingAccessRequests || 0) > 0 ? `
-        <div class="alert alert-info mb-2 row between">
-          <span><strong>${ov.pendingAccessRequests} pending registration request${ov.pendingAccessRequests === 1 ? '' : 's'}</strong> from Students / Question Setters waiting for Organiser approval.</span>
-          <button class="btn btn-sm btn-primary" id="ov-open-approvals-btn">Review &amp; Approve Students</button>
-        </div>
-      ` : ''}
       <div class="grid grid-4 mb-2">
         <div class="kpi-card">
           <div class="kpi-label">Total Questions</div>
@@ -366,12 +358,6 @@
       </div>
     `;
 
-    if (document.getElementById('ov-open-approvals-btn')) {
-      document.getElementById('ov-open-approvals-btn').onclick = () => {
-        orgState.tab = 'approvals';
-        renderOrganiserPortal(document.getElementById('app-root'));
-      };
-    }
     document.getElementById('win-active-btn').onclick = () => updateWindow(-3600, 21600, 'RELEASE_ACTIVE');
     document.getElementById('win-future-btn').onclick = () => updateWindow(7200, 21600, 'GENERATED_SEALED');
     document.getElementById('win-expired-btn').onclick = () => updateWindow(-21600, -3600, 'GENERATED_SEALED');
@@ -402,152 +388,6 @@
       GP.toast('Exam schedule updated.', 'ok');
       renderOrganiserPortal(document.getElementById('app-root'));
     } catch (e) { GP.toast(e.message, 'err'); }
-  }
-
-  async function renderAccessApprovalsTab(el, ov) {
-    const [reqRes, emailRes, setters] = await Promise.all([
-      GP.apiFetch('/api/admin/requests'),
-      GP.apiFetch('/api/admin/emails'),
-      GP.apiFetch('/api/admin/setters?repoId=' + encodeURIComponent(GP.state.repoId || ''))
-    ]);
-
-    el.innerHTML = `
-      <div class="card mb-2">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">Student &amp; Question Setter Approval Queue (${reqRes.pendingCount} Pending)</h3>
-            <div class="small muted">Approve registered students and question setters so their login credentials are generated and sent to their email.</div>
-          </div>
-          <span class="badge ${reqRes.pendingCount > 0 ? 'badge-solid' : 'badge-slate'}">${reqRes.pendingCount} Waiting</span>
-        </div>
-        ${reqRes.items.length === 0 ? '<div class="muted small">No student or setter registration requests yet.</div>' : `
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Request ID</th><th>Exam ID</th><th>Role</th><th>Full Name</th><th>Email Address</th><th>Center</th><th>Status / Login Details</th><th>Action</th></tr></thead>
-              <tbody>
-                ${reqRes.items.map((r, idx) => `
-                  <tr>
-                    <td class="mono small">${GP.esc(r.RequestId)}</td>
-                    <td class="mono small"><strong>${GP.esc(r.ExamId || '-')}</strong></td>
-                    <td><span class="badge badge-outline">${GP.esc(r.Role)}</span></td>
-                    <td><strong>${GP.esc(r.FullName)}</strong></td>
-                    <td class="mono">${GP.esc(r.Email || r.PreferredUsername)}</td>
-                    <td class="mono small">${GP.esc(r.CenterId || '-')}</td>
-                    <td class="small">
-                      ${r.Status === 'PENDING'
-                        ? '<span class="badge badge-amber">Waiting Approval</span>'
-                        : r.Status === 'APPROVED'
-                          ? `<span class="badge badge-solid">Approved &mdash; Emailed</span> <span class="mono">Pass: <strong>${GP.esc(r.IssuedPassword)}</strong></span>`
-                          : '<span class="badge badge-red">Rejected</span>'}
-                    </td>
-                    <td>
-                      ${r.Status === 'PENDING' ? `
-                        <div class="row">
-                          <button class="btn btn-sm btn-primary org-req-approve-btn" data-idx="${idx}">Approve &amp; Send Mail</button>
-                          <button class="btn btn-sm btn-danger org-req-reject-btn" data-id="${GP.esc(r.RequestId)}">Reject</button>
-                        </div>
-                      ` : '<span class="dim small">-</span>'}
-                    </td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
-        `}
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h3 class="card-title">Sent Credentials Mail Outbox (${emailRes.total})</h3>
-            <div class="small muted">Credentials sent upon Organiser approval (via SMTP when configured, or recorded in the local outbox).</div>
-          </div>
-        </div>
-        ${emailRes.items.length === 0 ? '<div class="muted small">No credential emails sent yet.</div>' : `
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Mail ID</th><th>To Email</th><th>Role</th><th>Exam ID</th><th>Delivery Status</th><th>Email Contents (Credentials)</th><th>Sent At</th></tr></thead>
-              <tbody>
-                ${emailRes.items.map(m => `
-                  <tr>
-                    <td class="mono small">${GP.esc(m.MailId)}</td>
-                    <td class="mono"><strong>${GP.esc(m.ToEmail)}</strong><div class="small muted">${GP.esc(m.RecipientName)}</div></td>
-                    <td><span class="badge badge-outline">${GP.esc(m.Role)}</span></td>
-                    <td class="mono small">${GP.esc(m.ExamId || '-')}</td>
-                    <td class="small"><span class="badge badge-slate">${GP.esc(m.DeliveryMode)}</span></td>
-                    <td><pre class="mono small" style="margin:0;white-space:pre-wrap;font-size:11px;line-height:1.35">${GP.esc(m.Body)}</pre></td>
-                    <td class="mono small muted">${GP.esc((m.SentAt || '').replace('T', ' ').slice(0, 19))}</td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
-        `}
-      </div>
-    `;
-
-    el.querySelectorAll('.org-req-approve-btn').forEach(btn => {
-      btn.onclick = () => {
-        const r = reqRes.items[parseInt(btn.dataset.idx, 10)];
-        GP.showModal('Approve & Email Credentials — ' + r.FullName, `
-          <div class="code-box mb-2">
-            Role: <strong>${GP.esc(r.Role)}</strong> • Email: <strong>${GP.esc(r.Email || r.PreferredUsername)}</strong> • Exam: <strong>${GP.esc(r.ExamId || '-')}</strong>
-          </div>
-          ${r.Role === 'setter' ? `
-            <div class="mb-1">
-              <label>Assign Question Setter ID</label>
-              <select id="oap-sid">
-                ${setters.map(s => `<option value="${GP.esc(s.SetterId)}">${GP.esc(s.SetterId)}</option>`).join('')}
-              </select>
-            </div>
-          ` : `
-            <div class="mb-1">
-              <label>Assign Exam Center ID</label>
-              <input id="oap-cid" value="${GP.esc(r.CenterId || 'CTR-001')}" />
-            </div>
-          `}
-          <div class="mb-2">
-            <label>Password (leave blank to auto-generate)</label>
-            <input id="oap-pw" placeholder="Auto-generate or enter password" />
-          </div>
-          <div class="row between">
-            <button class="btn btn-sm" id="oap-cancel">Cancel</button>
-            <button class="btn btn-primary btn-sm" id="oap-confirm">Approve &amp; Send Mail</button>
-          </div>
-        `);
-        document.getElementById('oap-cancel').onclick = GP.closeModal;
-        document.getElementById('oap-confirm').onclick = async () => {
-          try {
-            const decided = await GP.apiFetch('/api/admin/requests/decide', {
-              method: 'POST',
-              body: {
-                requestId: r.RequestId,
-                decision: 'APPROVE',
-                setterId: document.getElementById('oap-sid') ? document.getElementById('oap-sid').value : '',
-                centerId: document.getElementById('oap-cid') ? document.getElementById('oap-cid').value : '',
-                password: document.getElementById('oap-pw').value.trim()
-              }
-            });
-            GP.closeModal();
-            GP.toast('Approved! Credentials sent to ' + (decided.Email || decided.IssuedUsername) + ' (Password: ' + decided.IssuedPassword + ')', 'ok');
-            renderOrganiserPortal(document.getElementById('app-root'));
-          } catch (e) { GP.toast(e.message, 'err'); }
-        };
-      };
-    });
-
-    el.querySelectorAll('.org-req-reject-btn').forEach(btn => {
-      btn.onclick = async () => {
-        try {
-          await GP.apiFetch('/api/admin/requests/decide', {
-            method: 'POST',
-            body: { requestId: btn.dataset.id, decision: 'REJECT' }
-          });
-          GP.toast('Request rejected.', 'ok');
-          renderOrganiserPortal(document.getElementById('app-root'));
-        } catch (e) { GP.toast(e.message, 'err'); }
-      };
-    });
   }
 
   async function renderEngineTab(el, ov) {
