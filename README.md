@@ -1,6 +1,5 @@
-# GHOST PAPERS
-
-**GHOST PAPERS** is a full-stack, version-controlled examination paper management and leak forensics platform modeled on a **GitHub-like workflow**. It prevents paper leaks via cryptographic sealing, threshold release governance, compact offline capsules, and evidence-based leak attribution.
+GHOST PAPERS — Exam Paper Manager & Leak Tracker
+A full-stack, zero-dependency, version-controlled examination paper management and leak forensics platform modeled on a GitHub-like workflow. GHOST PAPERS prevents examination paper leaks through cryptographic sealing, multi-trustee threshold release governance, compact offline capsules, and evidence-based leak attribution.
 
 ## Architecture & Tech Stack
 - **Backend (`backend/`)**: Modular C# (.NET Framework 4.8 compiled dynamically via `server.ps1` with zero external runtime dependencies) + multi-threaded `TcpListener` HTTP/1.1 REST API & static file server + JSON persistence (`data/ghostpapers_state.json`).
