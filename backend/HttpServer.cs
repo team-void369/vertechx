@@ -777,9 +777,15 @@ namespace GhostPapers
         {
             string clean = (path ?? "/").Split('?')[0];
             if (clean == "/") clean = "/index.html";
-            clean = clean.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
-            string fullPath = Path.GetFullPath(Path.Combine(_publicDir, clean));
+            string rel = clean.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+            bool allowed =
+                string.Equals(rel, "index.html", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(rel, "styles.css", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(rel, "logo.svg", StringComparison.OrdinalIgnoreCase) ||
+                rel.StartsWith("js" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
             string rootFull = Path.GetFullPath(_publicDir);
+            string fullPath = allowed ? Path.GetFullPath(Path.Combine(_publicDir, rel)) : Path.Combine(rootFull, "index.html");
             if (!fullPath.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
             {
                 fullPath = Path.Combine(rootFull, "index.html");

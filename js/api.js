@@ -23,27 +23,70 @@
     else localStorage.removeItem(STORAGE_KEY);
   }
 
+  function getApiBase() {
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const paramApi = qs.get('api');
+      if (paramApi) {
+        sessionStorage.setItem('gp_api_base', paramApi.replace(/\/+$/, ''));
+      }
+      return sessionStorage.getItem('gp_api_base') || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function isForcedStaticMode() {
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.get('demo') === 'static') return true;
+      if (window.location.protocol === 'file:') return true;
+      if (window.location.hostname.endsWith('.github.io') && !getApiBase()) return true;
+    } catch (_) {}
+    return false;
+  }
+
   async function apiFetch(path, opts) {
     const options = opts || {};
     const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
     if (state.session && state.session.Token) {
       headers['Authorization'] = 'Bearer ' + state.session.Token;
     }
-    const res = await fetch(path, {
-      method: options.method || 'GET',
-      headers,
-      body: options.body ? JSON.stringify(options.body) : undefined
-    });
-    const text = await res.text();
-    let data = {};
-    try { data = text ? JSON.parse(text) : {}; } catch (_) { data = { raw: text }; }
-    if (!res.ok) {
-      if (res.status === 401 && !path.includes('/api/auth/login')) {
-        saveSession(null);
-      }
-      throw new Error(data.error || ('HTTP ' + res.status));
+
+    if (isForcedStaticMode() && typeof window.GP_STATIC_API === 'function') {
+      return await window.GP_STATIC_API(path, Object.assign({}, options, { headers }));
     }
-    return data;
+
+    const base = getApiBase();
+    const relPath = base ? (base + path) : ('.' + path);
+    try {
+      const res = await fetch(relPath, {
+        method: options.method || 'GET',
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined
+      });
+      const text = await res.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : {}; } catch (_) { data = null; }
+
+      // On static hosts (like GitHub Pages) /api/* returns HTML 404/405 -> seamlessly use browser engine
+      if (data === null && (res.status === 404 || res.status === 405) && typeof window.GP_STATIC_API === 'function') {
+        return await window.GP_STATIC_API(path, Object.assign({}, options, { headers }));
+      }
+      if (!data) data = { raw: text };
+      if (!res.ok) {
+        if (res.status === 401 && !path.includes('/api/auth/login')) {
+          saveSession(null);
+        }
+        throw new Error(data.error || ('HTTP ' + res.status));
+      }
+      return data;
+    } catch (networkErr) {
+      if (!base && typeof window.GP_STATIC_API === 'function' && networkErr instanceof TypeError) {
+        return await window.GP_STATIC_API(path, Object.assign({}, options, { headers }));
+      }
+      throw networkErr;
+    }
   }
 
   function esc(val) {

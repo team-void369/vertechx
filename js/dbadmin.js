@@ -429,11 +429,8 @@
 
     document.getElementById('db-export-btn').onclick = async () => {
       try {
-        const res = await fetch('/api/admin/db/export', {
-          headers: { 'Authorization': 'Bearer ' + GP.state.session.Token }
-        });
-        if (!res.ok) throw new Error('Export failed');
-        const blob = await res.blob();
+        const data = await GP.apiFetch('/api/admin/db/export');
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;

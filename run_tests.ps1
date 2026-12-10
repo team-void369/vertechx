@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
 $BackendDir = Join-Path $Root 'backend'
-$PublicDir = Join-Path $Root 'public'
+$PublicDir = $Root
 $TestDataDir = Join-Path $Root 'data_test_scratch'
 
 if (Test-Path $TestDataDir) { Remove-Item -Recurse -Force $TestDataDir }

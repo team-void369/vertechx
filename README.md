@@ -10,7 +10,13 @@
   - `ForensicsEngine.cs` — Multi-layer leak attribution engine combining normalized fingerprinting, token/bigram/char-4-gram Jaccard matching, IDF rarity weighting, Kendall ordering correlation, HMAC assignment verification, collusion detection, and explicit uncertainty reporting.
   - `QuestionSeeder.cs` — Deterministic seeder creating 40 setters, 3,000 unique technical questions across 10 topics, and 500 centers (400 online / 100 offline).
   - `DataStore.cs` & `HttpServer.cs` — Thread-safe store, immutable hash-chained commit ledger, and RBAC REST API.
-- **Frontend (`public/`)**: Security/engineering SPA (`index.html`, `styles.css`, `js/api.js`, `js/organiser.js`, `js/forensics.js`, `js/setter.js`, `js/trustee.js`, `js/student.js`, `js/app.js`).
+- **Frontend (root `/`)**: Responsive monochrome SPA (`index.html`, `styles.css`, `logo.svg`, `.nojekyll`, `js/api.js`, `js/ghpages-engine.js`, `js/organiser.js`, `js/dbadmin.js`, `js/forensics.js`, `js/setter.js`, `js/trustee.js`, `js/student.js`, `js/app.js`).
+
+## Deploy to GitHub Pages
+Because `index.html`, `styles.css`, `logo.svg`, `js/`, and `.nojekyll` live in the repository root with relative paths (`./`) and an automatic browser fallback engine (`js/ghpages-engine.js`), you can publish directly to GitHub Pages:
+1. Push this repository to GitHub.
+2. Open **Settings → Pages → Build and deployment → Deploy from a branch**, select branch **`main`** and folder **`/(root)`**, and click **Save**.
+   - Static mode uses browser `localStorage` automatically on `*.github.io`, or pass `?api=https://your-server` to connect to a remote C# backend.
 
 ## Four Role-Based Portals
 1. **Exam Organisers** (`organiser` / `ghost-org-2026`): Create repositories, configure release windows, review PRs, inspect the hash-chained commit ledger, trigger the 500-center paper engine, manage 500 centers (400 online / 100 offline), and run Leak Forensics.

@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
 $BackendDir = Join-Path $Root 'backend'
-$PublicDir = Join-Path $Root 'public'
+$PublicDir = $Root
 $DataDir = Join-Path $Root 'data'
 
 $csFiles = @(

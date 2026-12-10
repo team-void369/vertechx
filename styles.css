@@ -990,6 +990,9 @@ body.login-mode .container {
     grid-template-columns: 1fr auto;
     gap: 6px;
   }
+  .grid[style*="grid-template-columns"] {
+    grid-template-columns: 1fr !important;
+  }
   .bar-row .bar-track {
     grid-column: 1 / -1;
     order: 3;
