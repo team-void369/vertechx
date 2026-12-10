@@ -1,5 +1,6 @@
 GHOST PAPERS — Exam Paper Manager & Leak Tracker
 A full-stack, zero-dependency, version-controlled examination paper management and leak forensics platform modeled on a GitHub-like workflow. GHOST PAPERS prevents examination paper leaks through cryptographic sealing, multi-trustee threshold release governance, compact offline capsules, and evidence-based leak attribution.
+
 Key Features
 Cryptographic Sealing & Watermarking: Seals examination papers with cryptographic hashing and watermarking (backend/CryptoEngine.cs) to protect integrity and trace distribution.
 
