@@ -9,15 +9,10 @@ Cryptographic Sealing & Watermarking: Seals examination papers with cryptographi
 Threshold Release Governance: Enforces a multi-trustee approval workflow requiring a 3-of-5 trustee quorum (js/trustee.js, backend/PaperEngine.cs) before papers can be unlocked and released.
 
 Offline Capsules & Leak Forensics: Packages compact offline capsules and supports evidence-based leak attribution (backend/ForensicsEngine.cs, js/forensics.js).
-
 Pre-Seeded Question Bank & Exam Centers: Includes 3,000 pre-seeded questions across 40 setters (75 questions each in backend/QuestionSeeder.cs) and 500 exam centers (backend/DataStore.cs) for immediate testing and simulation.
-
 Role-Based Dashboards: Dedicated interfaces for Organisers (js/organiser.js), Setters (js/setter.js), Trustees (js/trustee.js), Database Admins (js/dbadmin.js), Students (js/student.js), and Forensics (js/forensics.js).
-
 Zero External Dependencies: Runs without package.json, requirements.txt, or external CDN libraries, and supports both local execution and static GitHub Pages deployment (js/ghpages-engine.js).
-
 Tech Stack
-
 Layer
 Technology
 Details
@@ -29,11 +24,8 @@ JSON
 File-based state storage in data/ghostpapers_state.json
 Frontend
 HTML5, CSS3, Vanilla JavaScript
-
 9 modular scripts in js/ loaded directly in index.html
-
 Static Hosting
-
 GitHub Pages
 
 Powered by js/ghpages-engine.js and .nojekyll
