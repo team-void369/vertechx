@@ -79,28 +79,15 @@ cd vertechx
 2. Start the Local Server
 
 Run server.ps1 from the repository root:
-
 powershell -ExecutionPolicy Bypass -File .\server.ps1
-
-
 By default, the server listens on port 8787. You can specify a different port using the -Port parameter:
-
 powershell -ExecutionPolicy Bypass -File .\server.ps1 -Port 9000
-
-
 Once running, open your browser and navigate to http://localhost:8787.
-
 Static Deployment (GitHub Pages)
-
 The repository includes .nojekyll and js/ghpages-engine.js, allowing the frontend to run directly on GitHub Pages without starting the local PowerShell/.NET backend.
-
 Running Tests
-
 Execute the integration test suite (run_tests.ps1), which runs against an isolated temporary data_test_scratch directory:
-
 powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
-
-
 Contributing
 
 Fork the repository.
