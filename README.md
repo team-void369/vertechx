@@ -447,7 +447,6 @@ The main objective of GHOST PAPERS is to build an examination ecosystem where:
 - Every suspected leak can be investigated using evidence.
 
 **GHOST PAPERS — Securing Examinations Through Cryptography, Accountability and Intelligent Forensics.**
-:
 
 ---
 
@@ -458,9 +457,3 @@ GitHub: https://github.com/team-void369/vertechx
 ---
 
 *Built as a solution to the GHOST PAPER problem statement for VertechX 14.0.*
-Open a Pull Request.
-
-License
-
-[Specify your project license here, e.g., MIT]
-  Then open `http://127.0.0.1:8787` in your browser.
