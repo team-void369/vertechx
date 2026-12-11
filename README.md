@@ -447,16 +447,7 @@ The main objective of GHOST PAPERS is to build an examination ecosystem where:
 - Every suspected leak can be investigated using evidence.
 
 **GHOST PAPERS — Securing Examinations Through Cryptography, Accountability and Intelligent Forensics.**
-
----
-
-## Hackathon Information
-
-**Event:** VertechX 14.0  
-**Hackathon:** ASTRA 2026 – 24-Hour Hackathon  
-**Problem Statement:** GHOST PAPER  
-**Domain:** Cybersecurity  
-**Project:** GHOST PAPERS
+:
 
 ---
 
