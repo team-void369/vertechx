@@ -610,8 +610,8 @@
                   <td class="mono">${c.maxSetterCount ? c.maxSetterCount : '-'}</td>
                   <td>
                     <div class="row">
-                      <button class="btn btn-sm inspect-ctr-btn" data-cid="${GP.esc(c.CenterId)}">View Keys</button>
-                      <button class="btn btn-sm edit-ctr-btn" data-cid="${GP.esc(c.CenterId)}">Edit / Keys</button>
+                      <button class="btn btn-sm inspect-ctr-btn" data-cid="${GP.esc(c.CenterId)}">Trustees &amp; Keys</button>
+                      <button class="btn btn-sm edit-ctr-btn" data-cid="${GP.esc(c.CenterId)}">Edit Center</button>
                     </div>
                   </td>
                 </tr>
@@ -727,7 +727,10 @@
               `).join('')}
             </div>
             <div class="row between">
-              <button class="btn btn-danger btn-sm" id="ec-delete">Delete Center</button>
+              <div class="row">
+                <button class="btn btn-danger btn-sm" id="ec-delete">Delete Center</button>
+                <button class="btn btn-sm" id="ec-manage-logins">Trustee Logins &amp; Keys</button>
+              </div>
               <div class="row">
                 <button class="btn btn-sm" id="ec-cancel">Cancel</button>
                 <button class="btn btn-primary btn-sm" id="ec-save">Save Changes</button>
@@ -735,6 +738,7 @@
             </div>
           `);
           document.getElementById('ec-cancel').onclick = GP.closeModal;
+          document.getElementById('ec-manage-logins').onclick = () => openCenterKeysModal(c.CenterId);
           document.getElementById('ec-save').onclick = async () => {
             try {
               const res = await GP.apiFetch('/api/centers/update', {

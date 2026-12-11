@@ -75,6 +75,7 @@
       for (let t = 1; t <= 5; t++) {
         trustees.push({
           TrusteeIndex: t,
+          TrusteeId: cid + '-T' + t,
           TrusteeName: KH_NAMES[(i + t) % KH_NAMES.length],
           ShareToken: 'SH-' + cid + '-T' + t + '-' + hashStr(repoId + ':' + cid + ':' + t).slice(0, 10),
           HasSubmitted: false,
@@ -236,6 +237,7 @@
         QuestionIds: picked,
         PaperDigestHex: hashStr(picked.join('|')),
         AssignmentHmacHex: hashStr(repo.RepoId + '|' + c.CenterId + '|' + picked.length),
+        MaxSetterCount: maxSetterObserved,
         OfflinePayloadBytes: capsule.length,
         OfflineRawBytes: Math.floor(capsule.length * 0.72),
         OfflinePayload: capsule,
@@ -604,7 +606,11 @@
         pageSize,
         items: list.slice((page - 1) * pageSize, page * pageSize).map(c => {
           const asg = db.Assignments[repo.RepoId + '|' + c.CenterId];
-          return Object.assign({}, c, { OfflinePayloadBytes: asg ? asg.OfflinePayloadBytes : 0 });
+          return Object.assign({}, c, {
+            OfflinePayloadBytes: asg ? asg.OfflinePayloadBytes : 0,
+            offlinePayloadBytes: asg ? asg.OfflinePayloadBytes : 0,
+            maxSetterCount: asg ? (asg.MaxSetterCount || 0) : 0
+          });
         })
       };
     }
@@ -615,21 +621,48 @@
       const c = ctrs.find(x => x.CenterId === qs.get('centerId')) || ctrs[0];
       if (!c) throw err(404, 'Center not found.');
       const now = nowUnix();
-      const isTrustee = session.Role === 'trustee';
-      const viewerIdx = session.TrusteeIndex || 1;
-      const safeCenter = JSON.parse(JSON.stringify(c));
-      if (isTrustee) {
-        safeCenter.CenterPasscode = '(hidden)';
-        safeCenter.Trustees = safeCenter.Trustees.map(t => (
-          t.TrusteeIndex === viewerIdx
-            ? t
-            : { TrusteeIndex: t.TrusteeIndex, TrusteeName: t.TrusteeName, ShareToken: '(isolated)', HasSubmitted: t.HasSubmitted }
-        ));
-      }
+      const isOrganiser = session.Role === 'organiser';
+      const isOwnCenterTrustee = session.Role === 'trustee' && session.CenterId === c.CenterId;
+      const viewerIdx = session.Role === 'trustee' ? (session.TrusteeIndex || 1) : 0;
+      const asg = db.Assignments[repo.RepoId + '|' + c.CenterId] || null;
       return {
-        center: safeCenter,
-        assignment: db.Assignments[repo.RepoId + '|' + c.CenterId] || null,
-        viewerTrusteeIndex: isTrustee ? viewerIdx : 0,
+        repoId: repo.RepoId,
+        center: {
+          CenterId: c.CenterId,
+          CenterNumber: c.CenterNumber || parseInt(c.CenterId.replace(/\D/g, ''), 10) || 1,
+          Name: c.Name,
+          City: c.City,
+          Region: c.Region,
+          ConnectivityMode: c.ConnectivityMode,
+          Capacity: c.Capacity,
+          LockStatus: c.LockStatus,
+          SharesSubmittedCount: c.SharesSubmittedCount,
+          centerPasscode: isOrganiser ? c.CenterPasscode : null,
+          trustees: c.Trustees.map(t => {
+            const isSelf = isOwnCenterTrustee && t.TrusteeIndex === viewerIdx;
+            const canSeeShare = isOrganiser || isSelf;
+            return {
+              TrusteeIndex: t.TrusteeIndex,
+              TrusteeId: t.TrusteeId || (c.CenterId + '-T' + t.TrusteeIndex),
+              TrusteeName: t.TrusteeName,
+              Submitted: !!t.HasSubmitted,
+              isSelf,
+              loginUsername: isOrganiser ? (t.LoginUsername || '') : null,
+              issuedPassword: isOrganiser ? (t.IssuedPassword || '') : null,
+              shareToken: canSeeShare ? t.ShareToken : null
+            };
+          })
+        },
+        assignment: asg ? {
+          PaperDigest: asg.PaperDigestHex,
+          AssignmentSignature: asg.AssignmentHmacHex,
+          assignmentSignatureValid: true,
+          MaxSetterCount: asg.MaxSetterCount || 0,
+          OfflinePayload: asg.OfflinePayload,
+          OfflinePayloadBytes: asg.OfflinePayloadBytes,
+          OfflineRawBytes: asg.OfflineRawBytes
+        } : null,
+        viewerTrusteeIndex: viewerIdx,
         withinReleaseWindow: now >= repo.ReleaseWindowStartUnix && now <= repo.ReleaseWindowEndUnix,
         releaseWindowStartUnix: repo.ReleaseWindowStartUnix,
         releaseWindowEndUnix: repo.ReleaseWindowEndUnix
@@ -667,7 +700,18 @@
       if (body.city) c.City = body.city;
       if (body.region) c.Region = body.region;
       if (body.connectivityMode) c.ConnectivityMode = body.connectivityMode;
+      if (body.capacity) c.Capacity = parseInt(body.capacity, 10);
       if (body.centerPasscode) c.CenterPasscode = body.centerPasscode;
+      if (Array.isArray(body.trusteeNames)) {
+        for (let i = 0; i < c.Trustees.length && i < body.trusteeNames.length; i++) {
+          const nm = String(body.trusteeNames[i] || '').trim();
+          if (nm) {
+            c.Trustees[i].TrusteeName = nm;
+            const linked = db.Users.find(u => u.Role === 'trustee' && u.CenterId === c.CenterId && u.TrusteeIndex === (i + 1));
+            if (linked) linked.DisplayName = nm;
+          }
+        }
+      }
       if (body.regenerateKeys) {
         c.Trustees.forEach((t, idx) => { t.ShareToken = 'SH-' + c.CenterId + '-T' + (idx + 1) + '-' + randHex(5); t.HasSubmitted = false; });
         c.SharesSubmittedCount = 0;
@@ -709,8 +753,12 @@
       const c = (db.RepoCenters[repo.RepoId] || []).find(x => x.CenterId === body.centerId);
       if (!c) throw err(404, 'Center not found.');
       if (c.CenterPasscode !== String(body.centerPasscode || '').trim()) throw err(403, 'Invalid Center PIN.');
-      const t = c.Trustees.find(x => x.ShareToken === String(body.shareToken || '').trim());
+      const tok = String(body.shareToken || '').trim();
+      const t = c.Trustees.find(x => x.ShareToken === tok);
       if (!t) throw err(400, 'Invalid unlock code.');
+      if (session.Role === 'trustee' && session.TrusteeIndex > 0 && t.TrusteeIndex !== session.TrusteeIndex) {
+        throw err(403, 'Access denied: Key Holder #' + session.TrusteeIndex + ' cannot submit Key Holder #' + t.TrusteeIndex + '\'s unlock code.');
+      }
       t.HasSubmitted = true;
       c.SharesSubmittedCount = c.Trustees.filter(x => x.HasSubmitted).length;
       if (c.SharesSubmittedCount >= 3) {
@@ -720,12 +768,30 @@
         c.LockStatus = 'QUORUM_PARTIAL';
       }
       saveDb(db);
-      return { lockStatus: c.LockStatus, sharesSubmitted: c.SharesSubmittedCount, released: c.LockStatus === 'RELEASED' };
+      return { lockStatus: c.LockStatus, sharesSubmitted: c.SharesSubmittedCount, released: c.LockStatus === 'RELEASED', unlocked: c.LockStatus === 'RELEASED' };
     }
 
     if (path === '/api/trustee/verify-offline' && method === 'POST') {
-      const code = String(body.payload || '');
-      return { valid: code.startsWith('GPO1:'), bytes: code.length, message: code.startsWith('GPO1:') ? 'Short offline code verified (' + code.length + ' B <= 200 B).' : 'Invalid offline code prefix.' };
+      const repo = findRepo(body.repoId);
+      const c = (db.RepoCenters[repo.RepoId] || []).find(x => x.CenterId === body.centerId);
+      if (!c) throw err(404, 'Center not found.');
+      const asg = db.Assignments[repo.RepoId + '|' + c.CenterId];
+      const code = String(body.payload || body.offlinePayload || '').trim();
+      const now = nowUnix();
+      const validFmt = code.startsWith('GPO1:');
+      const validSig = !!(asg && asg.OfflinePayload === code);
+      const validCred = c.CenterPasscode === String(body.centerPasscode || '').trim();
+      const winOpen = now >= repo.ReleaseWindowStartUnix && now <= repo.ReleaseWindowEndUnix;
+      const withinLimit = code.length <= 200;
+      return {
+        ValidFormat: validFmt,
+        ValidSignature: validSig,
+        ValidCredentials: validCred,
+        WithinWindow: winOpen,
+        within200ByteLimit: withinLimit,
+        EncodedBytes: code.length,
+        Error: !validFmt ? 'Invalid code format' : !validSig ? 'Code does not match center assignment' : !validCred ? 'Invalid Center PIN' : !winOpen ? 'Outside exam hours' : null
+      };
     }
 
     if (path === '/api/student/paper') {
@@ -1199,28 +1265,61 @@
       const repo = findRepo(body.repoId);
       const c = (db.RepoCenters[repo.RepoId] || []).find(x => x.CenterId === body.centerId);
       if (!c) throw err(404, 'Center not found.');
+      const resetPw = !!body.resetPasswords;
       c.Trustees.forEach(t => {
-        const uname = ('kh-' + c.CenterId + '-t' + t.TrusteeIndex).toLowerCase();
-        const pw = 'KH-' + randHex(3);
-        t.LoginUsername = uname;
-        t.IssuedPassword = pw;
-        if (!db.Users.some(u => u.Username === uname)) {
-          db.Users.push({ UserId: uname.toUpperCase(), Username: uname, PasswordHash: hashStr(pw), Role: 'trustee', DisplayName: t.TrusteeName, CenterId: c.CenterId, TrusteeIndex: t.TrusteeIndex });
+        let acct = db.Users.find(u => u.Role === 'trustee' && u.CenterId === c.CenterId && u.TrusteeIndex === t.TrusteeIndex);
+        if (!acct) {
+          let uname = ('kh-' + c.CenterId + '-t' + t.TrusteeIndex).toLowerCase();
+          if (db.Users.some(u => u.Username.toLowerCase() === uname)) {
+            uname = ('kh-' + repo.RepoId + '-' + c.CenterId + '-t' + t.TrusteeIndex).toLowerCase();
+          }
+          const pw = 'KH-' + randHex(3);
+          acct = { UserId: uname.toUpperCase(), Username: uname, Email: '', PasswordHash: hashStr(pw), Role: 'trustee', DisplayName: t.TrusteeName, CenterId: c.CenterId, TrusteeIndex: t.TrusteeIndex };
+          db.Users.push(acct);
+          t.LoginUsername = uname;
+          t.IssuedPassword = pw;
+        } else {
+          acct.DisplayName = t.TrusteeName;
+          t.LoginUsername = acct.Username;
+          if (resetPw || !t.IssuedPassword) {
+            const pw = 'KH-' + randHex(3);
+            acct.PasswordHash = hashStr(pw);
+            t.IssuedPassword = pw;
+          }
         }
       });
       saveDb(db);
-      return { centerId: c.CenterId, credentials: c.Trustees };
+      return { centerId: c.CenterId, centerPasscode: c.CenterPasscode, credentials: c.Trustees };
     }
 
     if (path === '/api/admin/trustees/credential' && method === 'POST') {
       const repo = findRepo(body.repoId);
       const c = (db.RepoCenters[repo.RepoId] || []).find(x => x.CenterId === body.centerId);
       if (!c) throw err(404, 'Center not found.');
-      const t = c.Trustees[parseInt(body.trusteeIndex || 1, 10) - 1];
-      t.LoginUsername = body.username || ('kh-' + c.CenterId + '-t' + t.TrusteeIndex).toLowerCase();
-      t.IssuedPassword = body.password || ('KH-' + randHex(3));
+      const tidx = Math.max(1, Math.min(5, parseInt(body.trusteeIndex || 1, 10)));
+      const t = c.Trustees[tidx - 1];
+      const pw = (body.password && String(body.password).trim()) || ('KH-' + randHex(3));
+      if (pw.length < 4) throw err(400, 'Password must be at least 4 characters.');
+      const newUname = (body.username && String(body.username).trim()) || ('kh-' + c.CenterId + '-t' + tidx).toLowerCase();
+      let acct = db.Users.find(u => u.Role === 'trustee' && u.CenterId === c.CenterId && u.TrusteeIndex === tidx);
+      if (!acct) {
+        if (db.Users.some(u => u.Username.toLowerCase() === newUname.toLowerCase())) {
+          throw err(400, 'Username already exists: ' + newUname);
+        }
+        acct = { UserId: newUname.toUpperCase(), Username: newUname, Email: '', PasswordHash: hashStr(pw), Role: 'trustee', DisplayName: t.TrusteeName, CenterId: c.CenterId, TrusteeIndex: tidx };
+        db.Users.push(acct);
+      } else {
+        if (acct.Username.toLowerCase() !== newUname.toLowerCase() && db.Users.some(u => u.Username.toLowerCase() === newUname.toLowerCase())) {
+          throw err(400, 'Username already exists: ' + newUname);
+        }
+        acct.Username = newUname;
+        acct.PasswordHash = hashStr(pw);
+        acct.DisplayName = t.TrusteeName;
+      }
+      t.LoginUsername = acct.Username;
+      t.IssuedPassword = pw;
       saveDb(db);
-      return t;
+      return { trusteeIndex: tidx, trusteeName: t.TrusteeName, username: t.LoginUsername, password: t.IssuedPassword };
     }
 
     if (path === '/api/admin/submissions/delete' && method === 'POST') {

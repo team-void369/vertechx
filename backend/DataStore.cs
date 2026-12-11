@@ -2341,7 +2341,11 @@ namespace GhostPapers
                     {
                         if (!string.IsNullOrWhiteSpace(trusteeNames[i]))
                         {
-                            center.Trustees[i].TrusteeName = trusteeNames[i].Trim();
+                            string tName = trusteeNames[i].Trim();
+                            center.Trustees[i].TrusteeName = tName;
+                            int tNum = i + 1;
+                            var linkedUser = _state.Users.FirstOrDefault(u => u.Role == "trustee" && u.CenterId == center.CenterId && u.TrusteeIndex == tNum);
+                            if (linkedUser != null) linkedUser.DisplayName = tName;
                         }
                     }
                 }
