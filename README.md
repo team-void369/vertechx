@@ -392,5 +392,4 @@ The main objective of GHOST PAPERS is to build an examination ecosystem where:
 GitHub: https://github.com/team-void369/vertechx
 
 ---
-
 *Built as a solution to the GHOST PAPER problem statement for VertechX 14.0.*
